@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Co-opVerify Simulation</title>
+<style>
+:root{--bg:#f3f5f8;--p:#fff;--ink:#14213d;--mut:#5a6578;--line:#d8dee8;--ac:#1f4e8c;--acs:#e3ecf8;--bad:#b4281e;--bads:#fbe7e4;--ok:#1f7a55;--oks:#e1f3ea;--warn:#9a6700;--warns:#fbf0d6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.8 Tahoma,"Segoe UI",Arial,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:16px}
+h1{font-size:26px;margin:8px 0 4px}
+.sub{color:var(--mut);margin:0 0 16px}
+.steps{display:flex;gap:6px;margin:0 0 14px;padding:0;list-style:none}
+.steps li{flex:1;text-align:center;padding:8px 2px;border-radius:8px;background:var(--line);color:var(--mut);font-size:14px;direction:ltr}
+.steps li.on{background:var(--ac);color:#fff;font-weight:700}
+.steps li.done{background:var(--acs);color:var(--ac)}
+.card{background:var(--p);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:12px}
+.say{background:var(--acs);border-radius:12px;padding:12px 16px;margin-bottom:14px}
+.btn{border:0;background:var(--ac);color:#fff;border-radius:10px;padding:10px 24px;font:inherit;font-weight:700;cursor:pointer}
+.btn.sec{background:var(--p);color:var(--ac);border:1px solid var(--ac)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+input,select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--p);color:var(--ink);width:100%}
+label{display:block;margin:10px 0 4px;color:var(--mut);font-size:15px}
+.opts{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.opt{border:2px solid var(--line);background:var(--p);border-radius:10px;padding:10px;font:inherit;cursor:pointer;text-align:start;color:var(--ink)}
+.opt.sel{border-color:var(--ac);background:var(--acs)}
+.opt small{display:block;color:var(--mut);direction:ltr;text-align:start}
+.err{background:var(--bads);color:var(--bad);padding:8px 12px;border-radius:8px;margin-top:10px}
+.stage{position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff;direction:ltr}
+.stage canvas{display:block;width:100%;height:auto}.stage canvas+canvas{position:absolute;left:0;top:0}
+.res{display:grid;gap:14px;grid-template-columns:3fr 2fr}
+@media(max-width:700px){.res{grid-template-columns:1fr}}
+.big{font:700 40px/1.2 Consolas,monospace;direction:ltr;text-align:start}
+.gauge{position:relative;height:14px;border-radius:8px;background:linear-gradient(90deg,#2e8b6a,#e0b73a 50%,#c0392b);margin:12px 0 4px;direction:ltr}
+.gauge i{position:absolute;top:-5px;width:4px;height:24px;background:var(--ink);border-radius:2px}
+.gauge b{position:absolute;top:-5px;left:50%;height:24px;border-left:2px dashed var(--ink)}
+.pill{display:inline-block;border-radius:999px;padding:1px 12px;font-weight:700;direction:ltr}
+.bad{background:var(--bads);color:var(--bad)}.ok{background:var(--oks);color:var(--ok)}.warn{background:var(--warns);color:var(--warn)}
+.bar{height:10px;background:var(--line);border-radius:6px;overflow:hidden;margin:10px 0}.bar i{display:block;height:100%;background:var(--ac);width:0;transition:width .3s}
+.list{list-style:none;padding:0;margin:0}.list li{padding:5px 0;color:var(--mut);direction:ltr;text-align:start}.list li.done{color:var(--ink)}.list li.now{color:var(--ac);font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:8px;border-bottom:1px solid var(--line);text-align:start}th{color:var(--mut)}
+td.l{direction:ltr;text-align:start}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.seg{display:inline-flex;border:1px solid var(--ac);border-radius:8px;overflow:hidden;direction:ltr}.seg button{border:0;background:var(--p);color:var(--ac);padding:6px 16px;font:inherit;cursor:pointer}.seg button.sel{background:var(--ac);color:#fff}
+.note{color:var(--mut);font-size:14px;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>محاكاة نظام Co-opVerify</h1>
+<p class="sub">جرّب النظام خطوة بخطوة. النموذج وهمي والـ Heatmap تُولَّد بقاعدة بسيطة، فالأرقام توضيحية وليست نتائج مقيسة.</p>
+<ol class="steps" id="steps"></ol>
+<div id="view"></div>
+</div>
+<script>
+"use strict";
+const NAMES=['1 Login','2 Upload','3 Analysis','4 Result','5 History'];
+const S={step:0,sample:'grade',sid:'441234567',role:'staff',run:0,res:null,method:'unet',op:75,
+ hist:[{f:'form_0412.pdf',sid:'441002318',score:.06,st:'Confirmed authentic'},{f:'form_0455.pdf',sid:'441009874',score:.83,st:'Confirmed edited'},{f:'form_0467.pdf',sid:'441015520',score:.71,st:'Pending'}]};
+const $=s=>document.querySelector(s);
+const STAGES=['Validate file','Convert PDF pages to images','Split into tiles (512 × 512)','Run U-Net on each tile','Merge tiles into Heatmap','Compute Suspicion Score'];
+const SAMPLES=[['grade','نموذج بدرجة معدّلة','form_grade.pdf · 0.4 MB'],['multi','نموذج بتاريخ واسم معدّلين','form_multi.pdf · 0.5 MB'],['clean','نموذج غير معدّل','form_clean.pdf · 0.4 MB'],['docx','ملف Word (للتجربة: يُرفض)','form.docx · 0.2 MB'],['big','ملف كبير (للتجربة: يُرفض)','scan.pdf · 14 MB']];
+/* form + maps */
+const CW=560,CH=396,GX=56,GY=40;
+const F={name:{x:120,y:118,w:330,h:26},sid:{x:120,y:158,w:210,h:26},date:{x:120,y:198,w:170,h:26},hours:{x:120,y:238,w:90,h:26},grade:{x:120,y:278,w:90,h:30}};
+const SM={grade:{e:['grade'],v:{grade:['78','98']}},multi:{e:['date','name'],v:{date:['2026/05/14','2026/06/02'],name:['عبدالله محمد العسيري','عبدالله محمد القحطاني']}},clean:{e:[],v:{}}};
+function rng(s){return()=>((s=(s*1664525+1013904223)>>>0)/4294967296)}
+function drawForm(c,key,textOnly){const sm=SM[key];c.fillStyle='#fff';c.fillRect(0,0,CW,CH);c.direction='rtl';c.textAlign='right';c.fillStyle='#1b1b1b';c.strokeStyle='#444';c.lineWidth=1.5;
+ if(!textOnly)c.strokeRect(14,14,CW-28,CH-28);
+ c.font='bold 17px Tahoma,Arial';c.fillText('جامعة نجران – كلية علوم الحاسب ونظم المعلومات',CW-30,46);
+ c.font='bold 20px Tahoma,Arial';c.fillText('نموذج تقييم المتدرب – التدريب التعاوني',CW-30,82);
+ const rows=[['name','اسم الطالب','عبدالله محمد العسيري'],['sid','الرقم الجامعي','441234567'],['date','تاريخ البدء','2026/05/14'],['hours','عدد الساعات','160'],['grade','الدرجة من 100','78']];
+ for(const [k,lab,v0] of rows){const f=F[k],ed=sm.e.includes(k),val=ed?sm.v[k][1]:(sm.v[k]?sm.v[k][0]:v0);
+  c.font='15px Tahoma,Arial';c.fillStyle='#333';c.textAlign='right';c.direction='rtl';c.fillText(lab+':',CW-30,f.y+19);
+  c.font=(ed?'bold 16px Arial,':'15px ')+'Tahoma';c.fillStyle='#111';
+  if(k==='name'){c.fillText(val,f.x+f.w,f.y+19)}else{c.textAlign='left';c.direction='ltr';c.fillText(val,f.x+4,f.y+19)}
+  c.textAlign='right';c.direction='rtl';
+  if(!textOnly){c.strokeStyle='#999';c.lineWidth=1;c.beginPath();c.moveTo(f.x,f.y+f.h);c.lineTo(f.x+f.w,f.y+f.h);c.stroke()}}
+ c.font='13px Tahoma,Arial';c.fillStyle='#555';c.fillText('ختم الجهة: ____________      توقيع المشرف: ____________',CW-30,CH-40)}
+function maps(key){const sm=SM[key],r=rng(key.length*977+13),un=new Float32Array(GX*GY),el=new Float32Array(GX*GY);
+ const o=document.createElement('canvas');o.width=CW;o.height=CH;const oc=o.getContext('2d');drawForm(oc,key,true);const px=oc.getImageData(0,0,CW,CH).data,cw=CW/GX,ch=CH/GY;
+ for(let gy=0;gy<GY;gy++)for(let gx=0;gx<GX;gx++){let ink=0;for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){const i=(Math.floor(gy*ch+y)*CW+Math.floor(gx*cw+x))*4;if(px[i]<140)ink++}
+  const st=Math.min(1,ink/(cw*ch*.25)),i=gy*GX+gx;un[i]=Math.max(0,.03*r()-.005);el[i]=st*(.2+.28*r());const cx=(gx+.5)*cw,cy=(gy+.5)*ch;
+  for(const e of sm.e){const f=F[e],dx=Math.max(f.x-cx,0,cx-(f.x+f.w)),dy=Math.max(f.y-cy,0,cy-(f.y+f.h)),d=Math.hypot(dx,dy);if(d<14){const g=Math.exp(-d*d/90);un[i]=Math.max(un[i],(.7+.25*r())*g);el[i]=Math.max(el[i],(.5+.25*r())*g*(.6+.4*st))}}}
+ return{un,el}}
+const score=m=>{const a=Array.from(m).sort((x,y)=>y-x),n=Math.max(1,Math.round(a.length*.02));let s=0;for(let i=0;i<n;i++)s+=a[i];return s/n};
+function paint(cv,m,op){const c=cv.getContext('2d');c.clearRect(0,0,CW,CH);c.globalAlpha=op/100;const cw=CW/GX,ch=CH/GY;
+ for(let gy=0;gy<GY;gy++)for(let gx=0;gx<GX;gx++){const v=m[gy*GX+gx],a=Math.min(1,v*1.25);if(a<.08)continue;c.fillStyle=v<.5?`rgba(255,190,0,${a*.8})`:`rgba(225,30,30,${.45+a*.5})`;c.fillRect(gx*cw,gy*ch,cw+.5,ch+.5)}c.globalAlpha=1}
+/* views */
+function render(){$('#steps').innerHTML=NAMES.map((n,i)=>`<li class="${i===S.step?'on':i<S.step?'done':''}">${n}</li>`).join('');
+ $('#view').innerHTML=[v1,v2,v3,v4,v5][S.step]();bind()}
+const stBadge=s=>`<span class="pill ${s==='Pending'?'warn':s==='Confirmed edited'?'bad':'ok'}">${s}</span>`;
+function v1(){return `<div class="say">الخطوة الأولى: يسجّل المستخدم دخوله. المستخدمون هم موظفو الوحدة (ومنهم المشرفون الأكاديميون) ومسؤول النظام.</div>
+<div class="card" style="max-width:420px"><label>الدور</label><select id="role"><option value="staff">Unit staff</option><option value="admin">Admin</option></select>
+<label>Username</label><input id="un" value="unit.staff" dir="ltr"><label>Password</label><input id="pw" type="password" value="password" dir="ltr">
+<div class="row"><button class="btn" id="go1">Login</button></div></div>`}
+function v2(){return `<div class="say">الخطوة الثانية: يرفع المستخدم ملف PDF ويكتب رقم الطالب. يقبل النظام ملفات PDF فقط، وبحجم لا يزيد على 10 MB. جرّب رفع ملف Word أو الملف الكبير لترى رسالة الرفض.</div>
+<div class="card"><div class="opts">${SAMPLES.map(s=>`<button class="opt ${S.sample===s[0]?'sel':''}" data-s="${s[0]}"><b>${s[1]}</b><small>${s[2]}</small></button>`).join('')}</div>
+<div style="max-width:300px"><label>Student ID (9 digits)</label><input id="sid" value="${S.sid}" dir="ltr" maxlength="9" inputmode="numeric"></div>
+<div class="row"><button class="btn" id="go2">Analyse</button></div><div id="e"></div></div>`}
+function v3(){return `<div class="say">الخطوة الثالثة: يحلل النظام الملف على مراحل. ينتهي التحليل بمهلة 30 دقيقة إن لم تظهر نتيجة.</div>
+<div class="card"><div class="bar"><i style="width:${Math.round(S.run/STAGES.length*100)}%"></i></div><ul class="list">${STAGES.map((s,i)=>`<li class="${i<S.run?'done':i===S.run?'now':''}">${i<S.run?'✓':i===S.run?'…':'○'} ${s}</li>`).join('')}</ul></div>`}
+function v4(){const R=S.res,m=S.method==='unet'?R.un:R.el,sc=S.method==='unet'?R.su:R.se,bad=sc>=.5;
+ return `<div class="say">الخطوة الرابعة: تظهر النتيجة. اللون الأحمر على الـ Heatmap يعني أن المنطقة تبدو معدّلة. الـ Suspicion Score رقم من 0 إلى 1: كلما زاد زاد الاشتباه. بدّل بين U-Net و ELA لتقارن الطريقتين.</div>
+<div class="res"><div class="card"><div class="stage"><canvas id="cf" width="${CW}" height="${CH}"></canvas><canvas id="ch" width="${CW}" height="${CH}"></canvas></div>
+<div class="row"><span class="seg"><button data-m="unet" class="${S.method==='unet'?'sel':''}">U-Net</button><button data-m="ela" class="${S.method==='ela'?'sel':''}">ELA baseline</button></span><label style="margin:0;display:flex;gap:8px;align-items:center">Heatmap opacity <input type="range" id="op" min="0" max="100" value="${S.op}" style="width:120px"></label></div></div>
+<div><div class="card"><div style="color:var(--mut)">Suspicion Score</div><div class="big">${sc.toFixed(2)}</div><div class="gauge"><i style="left:calc(${Math.min(100,sc*100)}% - 2px)"></i><b></b></div>
+<div class="note" style="margin:0 0 8px;direction:ltr;text-align:start">illustrative threshold 0.50</div><span class="pill ${bad?'bad':'ok'}">${bad?'Suspicious':'Authentic'}</span></div>
+<div class="card"><b>Metadata</b> <span class="note">(تظهر هنا فقط)</span><table><tr><th>Created with</th><td class="l">${R.meta[0]}</td></tr><tr><th>Created</th><td class="l">${R.meta[1]}</td></tr><tr><th>Modified</th><td class="l">${R.meta[2]}</td></tr></table></div>
+<div class="card"><label style="margin-top:0">Review status</label><select id="rst"><option>Pending</option><option>Confirmed authentic</option><option>Confirmed edited</option></select>
+<div class="row"><button class="btn" id="save">Save status</button></div></div></div></div>
+<div class="row"><button class="btn sec" id="back">جرّب ملفًا آخر</button></div>`}
+function v5(){return `<div class="say">الخطوة الخامسة: السجل. يحتفظ بالدرجة وحالة المراجعة ولا يحتفظ بالـ Heatmap، فلا يمكن فتح نتيجة سابقة مع خريطتها مرة أخرى. يمكنك البحث باسم الملف أو رقم الطالب، والتصفية بحسب الحالة.</div>
+<div class="card"><div class="row" style="margin-top:0"><input id="q" placeholder="Search file name or student ID" dir="ltr" style="max-width:280px"><select id="f" style="max-width:220px"><option value="">All statuses</option><option>Pending</option><option>Confirmed authentic</option><option>Confirmed edited</option></select></div>
+<table><thead><tr><th>File</th><th>Student ID</th><th>Score</th><th>Label</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="row"><button class="btn sec" id="back">رفع ملف جديد</button></div>`}
+function rows(){const q=($('#q').value||'').toLowerCase(),f=$('#f').value;
+ $('#rows').innerHTML=S.hist.filter(h=>(!f||h.st===f)&&(!q||h.f.includes(q)||h.sid.includes(q))).map(h=>`<tr><td class="l">${h.f}</td><td class="l">${h.sid}</td><td class="l">${h.score.toFixed(2)}</td><td><span class="pill ${h.score>=.5?'bad':'ok'}">${h.score>=.5?'Suspicious':'Authentic'}</span></td><td>${stBadge(h.st)}</td></tr>`).join('')||'<tr><td colspan="5">لا توجد نتائج مطابقة.</td></tr>'}
+function draw(){if(!S.res||!$('#cf'))return;drawForm($('#cf').getContext('2d'),S.res.key,false);paint($('#ch'),S.method==='unet'?S.res.un:S.res.el,S.op)}
+function bind(){const g=(s)=>$(s);
+ if(g('#go1'))g('#go1').onclick=()=>{S.role=g('#role').value;S.step=1;render()};
+ document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{S.sid=g('#sid').value;S.sample=b.dataset.s;render()});
+ if(g('#go2'))g('#go2').onclick=()=>{const sid=g('#sid').value.trim();S.sid=sid;const e=g('#e');
+  if(S.sample==='docx'){e.innerHTML='<div class="err">مرفوض: الملف ليس PDF.</div>';return}
+  if(S.sample==='big'){e.innerHTML='<div class="err">مرفوض: حجم الملف يزيد على 10 MB.</div>';return}
+  if(!/^\d{9}$/.test(sid)){e.innerHTML='<div class="err">أدخل رقم طالب من 9 أرقام.</div>';return}
+  S.step=2;S.run=0;render();const tick=()=>{S.run++;if(S.run>=STAGES.length){fin();return}render();setTimeout(tick,450)};setTimeout(tick,450)};
+ document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{S.method=b.dataset.m;render()});
+ if(g('#op'))g('#op').oninput=()=>{S.op=+g('#op').value;draw()};
+ if(g('#rst'))g('#rst').value=S.res.st;
+ if(g('#save'))g('#save').onclick=()=>{S.res.st=g('#rst').value;S.hist[0].st=S.res.st;S.step=4;render()};
+ if(g('#back'))g('#back').onclick=()=>{S.step=1;render()};
+ if(g('#q')){g('#q').oninput=rows;g('#f').onchange=rows;rows()}
+ draw()}
+function fin(){const key=S.sample,m=maps(key),su=score(m.un),se=score(m.el),ed=SM[key].e.length>0;
+ S.hist.unshift({f:{grade:'form_grade.pdf',multi:'form_multi.pdf',clean:'form_clean.pdf'}[key],sid:S.sid,score:su,st:'Pending'});
+ S.res={key,un:m.un,el:m.el,su,se,st:'Pending',meta:ed?['Adobe Acrobat Pro 24.2','2026-04-02 08:31','2026-05-20 16:47']:['Microsoft Word 2021','2026-05-14 10:02','2026-05-14 10:02']};
+ S.method='unet';S.step=3;render()}
+render();
+</script>
+</body>
+</html>
